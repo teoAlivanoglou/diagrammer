@@ -7,6 +7,7 @@ export const TYPES = {
   initial: { name: 'Start state', shortcut: 'I', w: 24, h: 24 },
   final: { name: 'End state', shortcut: 'F', w: 24, h: 24 },
   module: { name: 'Module', shortcut: 'M', w: 130, h: 56 },
+  class: { name: 'Class', shortcut: 'C', w: 220, h: 104 },
   text: { name: 'Text', shortcut: 'T', w: 140, h: 36 },
 };
 
@@ -39,7 +40,19 @@ export const isStateShape = item => item.kind === 'state' || isStateMarker(item)
 export const isStateLoop = item => item.notation === 'sfd' && item.from?.node && item.from.node === item.to.node;
 export const stateCorner = item => Math.min(12, item.w / 5, item.h / 5);
 const isEllipse = item => item.kind === 'process' || isStateMarker(item);
+export function classCompartments(item) {
+  const heights = [item.label, item.attributes, item.methods].map((text, index) => {
+    const count = (text ?? '').trim().split('\n').length;
+    return Math.max(index === 0 ? 32 : 26, count * item.size * 1.22 + 14);
+  });
+  const natural = heights.reduce((sum, height) => sum + height, 0);
+  const height = Math.max(item.h, natural);
+  heights[1] += height - natural;
+  return { height, heights };
+}
+
 const radii = item => {
+  if (item.kind === 'class') return { rx: item.w / 2, ry: classCompartments(item).height / 2 };
   if (!isStateMarker(item)) return { rx: item.w / 2, ry: item.h / 2 };
   const radius = Math.min(item.w, item.h) * (item.kind === 'initial' ? 0.29 : 0.43);
   return { rx: radius, ry: radius };
@@ -84,11 +97,12 @@ export function alignShapes(items, selected, axis, anchor) {
   const shapes = items.filter(item => selected.has(item.id) && isDiagramShape(item));
   if (shapes.length < 2) return items;
   const dimension = axis === 'x' ? 'w' : 'h';
-  const first = Math.min(...shapes.map(item => item[axis] - item[dimension] / 2));
-  const last = Math.max(...shapes.map(item => item[axis] + item[dimension] / 2));
+  const size = item => dimension === 'h' && item.kind === 'class' ? classCompartments(item).height : item[dimension];
+  const first = Math.min(...shapes.map(item => item[axis] - size(item) / 2));
+  const last = Math.max(...shapes.map(item => item[axis] + size(item) / 2));
   const centers = shapes.map(item => {
-    if (anchor === 'start') return first + item[dimension] / 2;
-    if (anchor === 'end') return last - item[dimension] / 2;
+    if (anchor === 'start') return first + size(item) / 2;
+    if (anchor === 'end') return last - size(item) / 2;
     return (first + last) / 2;
   });
   return withPositions(items, axis, shapes, centers);
@@ -276,6 +290,17 @@ function closestPort(node, toward) {
 }
 
 function basePorts(from, to, flow) {
+  if (flow.notation === 'class' && flow.routing === 'orthogonal') {
+    const vertical = Math.abs(to.y - from.y) >= Math.abs(to.x - from.x);
+    const forward = vertical ? to.y >= from.y : to.x >= from.x;
+    const sides = vertical ? ['bottom', 'top'] : ['right', 'left'];
+    if (!forward) sides.reverse();
+    return [from, to].map((node, index) => {
+      const endpoint = index === 0 ? flow.from : flow.to;
+      return node.kind === 'class' ? pinnedPort(node, endpoint.anchor ?? { side: sides[index], offset: 0 })
+        : port(node, node);
+    });
+  }
   if (flow.notation === 'psd') {
     const child = to.kind === 'module'
       ? pinnedPort(to, flow.to.anchor ?? { side: 'top', offset: 0 }) : port(to, to);
@@ -401,7 +426,7 @@ function flowPorts(flow, items, curved = Boolean(flow.control), stroke = 2) {
   const from = endpointPosition(flow.from, items);
   const to = endpointPosition(flow.to, items);
   let [a, b] = basePorts(from, to, flow);
-  if (flow.notation !== 'psd') [a, b] = separatedPorts(flow, items, from, to, a, b, stroke);
+  if (flow.notation !== 'psd' && flow.notation !== 'class') [a, b] = separatedPorts(flow, items, from, to, a, b, stroke);
   const startMarker = isStateMarker(from) ? from : null;
   const endMarker = isStateMarker(to) ? to : null;
   const startPinned = !startMarker && flow.from.anchor;
@@ -584,7 +609,7 @@ function markerRim(marker, toward) {
 }
 
 export function arrowGeometry(flow, items, stroke) {
-  const curved = flow.notation !== 'psd' && Boolean(flow.control);
+  const curved = flow.notation !== 'psd' && flow.notation !== 'class' && Boolean(flow.control);
   const ports = flowPorts(flow, items, curved, stroke);
   let { start, end } = ports;
   let control = null;
@@ -611,8 +636,24 @@ export function arrowGeometry(flow, items, stroke) {
     x: end.x - length * Math.cos(angle + offset),
     y: end.y - length * Math.sin(angle + offset),
   }));
-  const path = segmentPath({ start, end, control });
-  return { start, end, control, center, wings, path, manualPortsAdjusted: ports.manualPortsAdjusted };
+  let points;
+  if (flow.notation === 'class') {
+    points = [start];
+    if (flow.routing === 'orthogonal') {
+      const horizontal = ports.startNormal ? Boolean(ports.startNormal.x) : Math.abs(end.x - start.x) > Math.abs(end.y - start.y);
+      if (ports.endNormal && Boolean(ports.endNormal.x) !== horizontal) {
+        points.push(horizontal ? { x: end.x, y: start.y } : { x: start.x, y: end.y });
+      } else if (horizontal) {
+        points.push({ x: middle.x, y: start.y }, { x: middle.x, y: end.y });
+      } else {
+        points.push({ x: start.x, y: middle.y }, { x: end.x, y: middle.y });
+      }
+    }
+    points.push(end);
+    points = points.filter((point, i) => i === 0 || point.x !== points[i - 1].x || point.y !== points[i - 1].y);
+  }
+  const path = points ? 'M ' + points.map(point => point.x + ' ' + point.y).join(' L ') : segmentPath({ start, end, control });
+  return { start, end, control, center, wings, path, points, manualPortsAdjusted: ports.manualPortsAdjusted };
 }
 
 export function programCoupleGeometry(call, direction, side, distance) {
@@ -820,7 +861,7 @@ export function flowLabelPlacement(item, geometry, stroke, box) {
 }
 
 export function withCurve(flow, curved, items, stroke = 2) {
-  if (flow.notation === 'psd') return flow;
+  if (flow.notation === 'psd' || flow.notation === 'class') return flow;
   if (!curved) return isStateLoop(flow) ? flow : { ...flow, control: null };
   if (flow.control) return flow;
   const { start, end } = flowPorts(flow, items, true, stroke);

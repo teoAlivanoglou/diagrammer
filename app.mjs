@@ -20,16 +20,23 @@ const tools = {
   select: { name: 'Select', shortcut: 'V' }, ...TYPES,
   transition: { name: 'Transition', shortcut: 'A' },
   call: { name: 'Call', shortcut: 'A' },
+  relationship: { name: 'Relationship', shortcut: 'A' },
 };
 const notationTools = {
   dfd: ['entity', 'process', 'store', 'flow'],
   sfd: ['state', 'initial', 'final', 'transition'],
   psd: ['module', 'call'],
+  class: ['class', 'relationship'],
 };
-const arrowTools = { flow: 'dfd', transition: 'sfd', call: 'psd' };
+const arrowTools = { flow: 'dfd', transition: 'sfd', call: 'psd', relationship: 'class' };
 const callFields = {
   'outgoing-data': 'outgoingData', 'incoming-data': 'incomingData',
   'outgoing-side': 'outgoingSide', 'incoming-side': 'incomingSide',
+};
+const classFields = { 'class-attributes': 'attributes', 'class-methods': 'methods' };
+const relationshipFields = {
+  'relationship-type': 'relationship', 'relationship-routing': 'routing',
+  'from-multiplicity': 'fromMultiplicity', 'to-multiplicity': 'toMultiplicity',
 };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -197,6 +204,8 @@ function paintTip() {
   let tip = 'Drag empty canvas to select multiple elements';
   if (activeTool === 'call') {
     tip = pending ? 'Click the called module.' : 'Click the calling module.';
+  } else if (activeTool === 'relationship') {
+    tip = pending ? 'Click the second class.' : 'Click the first class.';
   } else if (activeTool === 'flow' || activeTool === 'transition') {
     tip = pending ? 'Click where the arrow should end.' : 'Click where the arrow should start.';
     if (pending && activeTool === 'transition' && itemById(pending.from.node)?.kind === 'state') {
@@ -205,7 +214,8 @@ function paintTip() {
   }
   else if (activeTool !== 'select') tip = 'Click the canvas to place ' + tools[activeTool].name.toLowerCase() + '.';
   else if (item?.kind === 'flow') {
-    tip = item.notation === 'psd' ? 'Enter outgoing or incoming data in Properties to show its arrow.' : item.control
+    tip = item.notation === 'class' ? 'Set the relationship type and endpoint multiplicities in Properties.'
+      : item.notation === 'psd' ? 'Enter outgoing or incoming data in Properties to show its arrow.' : item.control
       ? 'Drag the square to bend or a round handle to move an attachment.'
       : 'Drag the label or a round handle to move an attachment.';
     if (item.control && (item.from.anchor || item.to.anchor) && arrowGeometry(item, state.items, state.stroke).manualPortsAdjusted) {
@@ -229,18 +239,28 @@ function paintSelection() {
   $('distribute').hidden = shapeCount < 3;
   if (!selected.size) return;
   const programCall = item?.notation === 'psd';
-  const kind = programCall ? 'call' : item?.notation === 'sfd' ? 'transition' : item?.kind;
+  const relationship = item?.notation === 'class';
+  const kind = relationship ? 'relationship' : programCall ? 'call' : item?.notation === 'sfd' ? 'transition' : item?.kind;
   $('selection-name').textContent = item ? tools[kind].name : selected.size + ' objects selected';
   $('selection-icon').innerHTML = icon(kind ?? 'shapes');
   if (!item) return;
   keepValue('label', item.label);
+  $('label-caption').textContent = item.kind === 'class' ? 'Class name' : relationship ? 'Relationship name' : 'Label';
   $('font').value = item.font;
   keepValue('font-size', item.size);
   $('label-fields').hidden = isStateMarker(item);
   $('element-label').hidden = programCall;
   $('dimensions').hidden = item.kind === 'flow' || item.kind === 'text' || isStateMarker(item);
-  $('flow-fields').hidden = item.kind !== 'flow' || programCall;
+  $('flow-fields').hidden = item.kind !== 'flow' || programCall || relationship;
   $('call-fields').hidden = !programCall;
+  $('class-fields').hidden = item.kind !== 'class';
+  $('relationship-fields').hidden = !relationship;
+  if (item.kind === 'class') {
+    for (const [id, field] of Object.entries(classFields)) keepValue(id, item[field] ?? '');
+  }
+  if (relationship) {
+    for (const [id, field] of Object.entries(relationshipFields)) keepValue(id, item[field] ?? '');
+  }
   if (programCall) {
     for (const [id, field] of Object.entries(callFields)) keepValue(id, item[field] ?? '');
   }
@@ -390,7 +410,8 @@ function sameEndpoint(a, b) {
 const attachmentFilter = notation => {
   if (notation === 'sfd') return isStateShape;
   if (notation === 'psd') return item => item.kind === 'module';
-  return item => isDiagramShape(item) && !isStateShape(item) && item.kind !== 'module';
+  if (notation === 'class') return item => item.kind === 'class';
+  return item => isDiagramShape(item) && !isStateShape(item) && item.kind !== 'module' && item.kind !== 'class';
 };
 
 function newArrowEndpoint(point, notation) {
@@ -500,7 +521,7 @@ canvas.addEventListener('pointerdown', event => {
   if (Object.hasOwn(arrowTools, activeTool)) {
     const notation = activeTool === 'flow' ? undefined : arrowTools[activeTool];
     const target = newArrowEndpoint(point, notation);
-    if (notation === 'psd' && !target.node) return;
+    if ((notation === 'psd' || notation === 'class') && !target.node) return;
     if (!pending) {
       pending = { kind: 'flow', notation, from: target, to: target };
       paint();
@@ -707,12 +728,12 @@ $('rotate-label').addEventListener('click', () => updateItem(onlySelected(), ite
 $('reset-label').addEventListener('click', () => updateItem(onlySelected(), {
   labelOffset: null, labelPosition: null, labelOpposite: null, labelUpsideDown: null,
 }));
-for (const [id, field] of Object.entries(callFields)) {
+for (const [id, field] of Object.entries({ ...callFields, ...classFields, ...relationshipFields })) {
   const input = $(id);
-  const text = input.tagName === 'TEXTAREA';
+  const text = input.tagName !== 'SELECT';
   input.addEventListener(text ? 'input' : 'change', () => {
-    const call = onlySelected();
-    if (call?.notation === 'psd') updateItem(call, { [field]: input.value }, text ? id : null);
+    const item = onlySelected();
+    if (item) updateItem(item, { [field]: input.value }, text ? id : null);
   });
   if (text) input.addEventListener('blur', () => { editingField = null; });
 }

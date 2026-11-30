@@ -54,7 +54,11 @@ function validateItems(items) {
     seen.add(item.id);
     if (item.kind === 'flow') {
       if (!isEndpoint(item.from) || !isEndpoint(item.to) ||
-        (item.notation != null && item.notation !== 'sfd' && item.notation !== 'psd') ||
+        (item.notation != null && item.notation !== 'sfd' && item.notation !== 'psd' && item.notation !== 'class') ||
+        (item.notation === 'class' && (item.control != null ||
+          ![undefined, '', 'aggregation', 'inheritance'].includes(item.relationship) ||
+          ![undefined, '', 'orthogonal'].includes(item.routing) ||
+          [item.fromMultiplicity, item.toMultiplicity].some(text => text != null && typeof text !== 'string'))) ||
         (item.notation === 'psd' && (item.control != null ||
           (item.callArrowhead != null && typeof item.callArrowhead !== 'boolean') ||
           (item.outgoingData != null && typeof item.outgoingData !== 'string') ||
@@ -68,6 +72,9 @@ function validateItems(items) {
         (item.labelUpsideDown != null && typeof item.labelUpsideDown !== 'boolean') ||
         (item.labelOffset != null && !isPoint(item.labelOffset))) throw new Error('Invalid arrow geometry.');
     } else {
+      if (item.kind === 'class' && [item.attributes, item.methods].some(text => text != null && typeof text !== 'string')) {
+        throw new Error('Invalid class compartment text.');
+      }
       if (!isPoint(item) || !between(item.w, 24, 1600) || !between(item.h, 24, 1600)) {
         throw new Error('Invalid shape geometry.');
       }

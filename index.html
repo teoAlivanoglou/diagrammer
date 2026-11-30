@@ -35,6 +35,10 @@
           <summary title="Program structure diagram">PSD</summary>
           <div id="psd-symbols" class="tool-list"></div>
         </details>
+        <details id="class-tools" class="notation-tools" name="diagram-tools">
+          <summary title="UML class diagram">Class</summary>
+          <div id="class-symbols" class="tool-list"></div>
+        </details>
         <h3>Annotation</h3>
         <div id="text-tool"></div>
       </div>
@@ -91,13 +95,36 @@
           <div id="single-fields">
             <div id="label-fields">
               <div id="element-label">
-                <label class="field" for="label">Label</label>
+                <label class="field" id="label-caption" for="label">Label</label>
                 <textarea id="label" rows="3" placeholder="Type a label…"></textarea>
               </div>
               <div class="field-row">
                 <div><label class="field" for="font">Font</label><select id="font"></select></div>
                 <div><label class="field" for="font-size">Size</label><input id="font-size" type="number" min="8" max="72" step="1"></div>
               </div>
+            </div>
+            <div id="class-fields" hidden>
+              <label class="field" for="class-attributes">Attributes</label>
+              <textarea id="class-attributes" rows="4" placeholder="One attribute per line"></textarea>
+              <label class="field" for="class-methods">Methods</label>
+              <textarea id="class-methods" rows="2"></textarea>
+            </div>
+            <div id="relationship-fields" hidden>
+              <label class="field" for="relationship-type">Relationship type</label>
+              <select id="relationship-type">
+                <option value="">Association</option>
+                <option value="aggregation">Aggregation ◇</option>
+                <option value="inheritance">Inheritance △</option>
+              </select>
+              <label class="field" for="relationship-routing">Line route</label>
+              <select id="relationship-routing">
+                <option value="">Straight</option>
+                <option value="orthogonal">Right-angle</option>
+              </select>
+              <label class="field" for="from-multiplicity">Start multiplicity</label>
+              <input type="text" id="from-multiplicity" placeholder="e.g. 1">
+              <label class="field" for="to-multiplicity">End multiplicity</label>
+              <input type="text" id="to-multiplicity" placeholder="e.g. 0..*">
             </div>
             <div id="dimensions" class="field-row sizes">
               <div><label class="field" for="width">Width</label><input id="width" type="number" min="24" max="1600"></div>
