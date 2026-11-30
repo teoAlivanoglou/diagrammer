@@ -912,6 +912,29 @@ export function withCurve(flow, curved, items, stroke = 2) {
   return { ...flow, control: { t: 0.5, offset: -Math.min(105, Math.max(55, length * 0.38)) } };
 }
 
+export function connectedItems(items, id) {
+  const neighbors = new Map(items.map(item => [item.id, []]));
+  if (!neighbors.has(id)) return new Set();
+  for (const item of items) {
+    if (item.kind !== 'flow') continue;
+    for (const node of [item.from.node, item.to.node, item.associationClass]) {
+      if (!neighbors.has(node)) continue;
+      neighbors.get(item.id).push(node);
+      neighbors.get(node).push(item.id);
+    }
+  }
+  const selected = new Set([id]);
+  const pending = [id];
+  while (pending.length) {
+    for (const neighbor of neighbors.get(pending.pop())) {
+      if (selected.has(neighbor)) continue;
+      selected.add(neighbor);
+      pending.push(neighbor);
+    }
+  }
+  return selected;
+}
+
 export function removeItems(items, ids) {
   return items.filter(item => !ids.has(item.id) && (item.kind !== 'flow' ||
     (!ids.has(item.from.node) && !ids.has(item.to.node)))).map(item => {

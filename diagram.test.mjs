@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignShapes, arrowGeometry, curveControlRegion, visibleCurve, distributeShapes, flowLabelPlacement, flowLabelPosition, gridPoint, itemsInMarquee, marqueeBox, pinAttachment, programCoupleGeometry, removeItems, reverseFlow, sampleDiagram, shortcutKey, snapEndpoint, stateLoop, swapTransitionLabelSide, withCurve } from './diagram.mjs';
+import { alignShapes, arrowGeometry, connectedItems, curveControlRegion, visibleCurve, distributeShapes, flowLabelPlacement, flowLabelPosition, gridPoint, itemsInMarquee, marqueeBox, pinAttachment, programCoupleGeometry, removeItems, reverseFlow, sampleDiagram, shortcutKey, snapEndpoint, stateLoop, swapTransitionLabelSide, withCurve } from './diagram.mjs';
 import { centerLabelLines, flowLabelWordBoxes, measureLabel, programCoupleLabelPlacement, wrapLabel } from './drawing.mjs';
 
 const left = { id: 'a', kind: 'entity', x: 0, y: 0, w: 100, h: 50 };
@@ -23,6 +23,20 @@ test('marquee selects visible box centers in any drag direction and can extend a
     ['edge-only', { x: 0, y: 30, width: 20, height: 10 }],
   ]);
   assert.deepEqual(itemsInMarquee(box, bounds, new Set(['existing'])), new Set(['existing', 'inside', 'partial']));
+});
+
+test('connected selection follows links in both directions and includes association classes', () => {
+  const relation = { ...flow, associationClass: 'c' };
+  const c = { id: 'c', kind: 'class' };
+  const d = { id: 'd', kind: 'class' };
+  const chain = { kind: 'flow', id: 'chain', from: { node: 'd' }, to: { node: 'c' } };
+  const loop = { kind: 'flow', id: 'loop', from: { node: 'd' }, to: { node: 'd' } };
+  const loose = { kind: 'flow', id: 'loose', from: { x: 0, y: 0 }, to: { x: 20, y: 20 } };
+  const items = [left, right, c, d, relation, chain, loop, loose];
+  const expected = new Set(['a', 'b', 'c', 'd', 'flow', 'chain', 'loop']);
+  assert.deepEqual(connectedItems(items, 'd'), expected);
+  assert.deepEqual(connectedItems(items, 'flow'), expected);
+  assert.deepEqual(connectedItems(items, 'loose'), new Set(['loose']));
 });
 
 test('snap rounds to visible grid intersections around the canvas origin', () => {

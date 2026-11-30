@@ -27,7 +27,7 @@ Open http://127.0.0.1:4173/ in a current browser. The app starts with a Greek-la
 - Drop a round endpoint near a shape’s center to let it seek the closest allowed point on the outline as the arrow moves. The curve angle limit and spacing between multiple arrows still apply.
 - Arrows between the same two shapes use separate attachment points. The gap grows for thicker lines and fits within the available edge.
 - Curved arrows meet each attached shape within a 120° opening centered on the outward direction.
-- Double-click a shape or flow to edit its label. Labels inside shapes wrap as you resize the shape and keep any line breaks you enter. Use the **Text** tool for standalone notes. All four font options support Greek.
+- Double-click an element to select its connected shapes and connectors. Select a single element and press **Enter** to edit its label. Labels inside shapes wrap as you resize the shape and keep any line breaks you enter. Use the **Text** tool for standalone notes. All four font options support Greek.
 - Curved arrow labels start outside the bend and follow it when shapes move. Drag a label to anchor it elsewhere along the arrow. The stroke leaves a tight transparent gap behind each overlapping word. Use **Reset label position** to return to automatic placement.
 - Change **Line thickness** under Diagram to update every outline and arrow. Hold Shift while selecting items to copy them together, or deselect everything to copy the full diagram.
 - Choose **Copy selection** or **Copy diagram** for quick image paste. The clipboard carries a transparent PNG with the labels rendered into the image. The **PNG** button downloads the same image.

@@ -1,7 +1,7 @@
 import {
   TYPES, FONTS, GRID_SIZE, DEFAULT_FONT_SIZE, sampleDiagram, arrowGeometry, flowLabelPosition, normalizeItems, reverseFlow,
   centerAttachment, curveControlRegion, pinAttachment, setCurveControl, snapEndpoint, withCurve, removeItems,
-  alignShapes, distributeShapes, gridPoint, isDiagramShape, itemsInMarquee, marqueeBox, shortcutKey,
+  alignShapes, connectedItems, distributeShapes, gridPoint, isDiagramShape, itemsInMarquee, marqueeBox, shortcutKey,
   isStateLoop, isStateMarker, isStateShape, stateLoop, swapTransitionLabelSide,
 } from './diagram.mjs';
 import { icon } from './icons.mjs';
@@ -260,7 +260,7 @@ function paintTip() {
     }
   }
   else if (!state.items.length) tip = 'Pick a tool to begin.';
-  else if (item && isDiagramShape(item) && !isStateMarker(item)) tip = 'Shift-click to select more shapes · Double-click to edit a label';
+  else if (item && isDiagramShape(item)) tip = 'Double-click to select connected elements · Shift-click to extend selection';
   if (pendingInsert) tip = 'Click the canvas to place the imported elements.';
   if (activeTool !== 'select' || pendingInsert) tip += ' <kbd>Esc</kbd> to cancel';
   $('tip').innerHTML = tip;
@@ -768,10 +768,9 @@ canvas.addEventListener('pointerup', event => {
   if (lastClick?.id === click.id && time - lastClick.time < 480 &&
       Math.hypot(click.x - lastClick.x, click.y - lastClick.y) < 7) {
     lastClick = null;
-    selected = new Set([click.id]);
+    selected = connectedItems(state.items, click.id);
     openSelectionCategory();
     paint();
-    focusLabel();
   } else lastClick = { ...click, time };
 });
 canvas.addEventListener('pointercancel', event => {
