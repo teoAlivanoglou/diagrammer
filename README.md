@@ -68,5 +68,3 @@ python3 -m http.server 4173 --bind 127.0.0.1
 ```
 
 Run the tests with `node --test`. GitHub Actions runs the suite before deploying pushes to main to GitHub Pages.
-
-To inspect a curve's legal bend area, select a curved arrow and run `diagrammerDebug(true)` in the browser console. Run `diagrammerDebug(false)` or reload to hide it.
