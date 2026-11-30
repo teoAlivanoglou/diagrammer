@@ -44,7 +44,7 @@ Select a call and fill in **Outgoing data** for parent to child or **Incoming da
 
 ## UML class diagrams
 
-Class boxes always show three compartments for the name, attributes, and methods. Enter one attribute or method per line. Keep any visibility marker, type, or method signature in the text, such as `- code : String` or `+ calculate() : Number`.
+Class boxes always show three compartments for the name, attributes, and methods. Enter one attribute or method per line. Keep any visibility marker, type, or method signature in the text, such as `name : String` or `+ calculate() : Number`.
 
 Draw a relationship between two classes, or click the same class twice for a recursive link. Choose Association, Aggregation, Composition, or Inheritance in Properties. For aggregation and composition, draw from the part to the whole. For inheritance, draw from the subclass to the superclass.
 
