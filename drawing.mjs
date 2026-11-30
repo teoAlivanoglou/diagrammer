@@ -252,7 +252,7 @@ function drawClassRelationship(group, item, geometry, stroke, items) {
     const { axis, length } = segment;
     const side = Math.abs(axis.x) > Math.abs(axis.y) ? Math.sign(axis.x) : -Math.sign(axis.y);
     const normal = { x: -axis.y * side, y: axis.x * side };
-    const annotation = { ...item, label: text, size: Math.max(8, item.size - 2) };
+    const annotation = { ...item, label: text };
     const metrics = measureLabel(annotation);
     const { width, height } = labelInkSize(metrics, annotation.size);
     const clearance = across * (5 + (Math.abs(normal.x) * width + Math.abs(normal.y) * height) / 2);
@@ -333,7 +333,7 @@ export function drawItem(item, state, selected = false, interactive = false, zoo
     const transition = item.notation === 'sfd';
     if (interactive) group.append(svg('path', {
       d: g.path, stroke: 'transparent', 'stroke-width': Math.max(14 / zoom, state.stroke),
-      fill: 'none', 'pointer-events': 'stroke',
+      fill: 'none', 'pointer-events': 'stroke', 'data-hit-area': '',
     }));
     if (item.notation === 'psd') {
       drawProgramCall(group, item, g, stroke);
@@ -367,7 +367,7 @@ export function drawItem(item, state, selected = false, interactive = false, zoo
       const text = label(item, x, y, anchor, metrics);
       masks = flowLabelWordBoxes(placement, metrics, item.size, state.stroke);
       const hit = interactive && size.width
-        ? svg('rect', { ...flowLabelBox(placement, size, 4 / zoom), fill: 'transparent' })
+        ? svg('rect', { ...flowLabelBox(placement, size, 4 / zoom), fill: 'transparent', 'data-hit-area': '' })
         : null;
       annotation = svg('g', { ...(hit && { 'data-flow-label': '' }), ...(transform && { transform }) },
         ...(hit ? [hit, text] : [text]));

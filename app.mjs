@@ -1,5 +1,5 @@
 import {
-  TYPES, FONTS, GRID_SIZE, sampleDiagram, arrowGeometry, flowLabelPosition, normalizeItems, reverseFlow,
+  TYPES, FONTS, GRID_SIZE, DEFAULT_FONT_SIZE, sampleDiagram, arrowGeometry, flowLabelPosition, normalizeItems, reverseFlow,
   centerAttachment, curveControlRegion, pinAttachment, setCurveControl, snapEndpoint, withCurve, removeItems,
   alignShapes, distributeShapes, gridPoint, isDiagramShape, itemsInMarquee, marqueeBox, shortcutKey,
   isStateLoop, isStateMarker, isStateShape, stateLoop, swapTransitionLabelSide,
@@ -16,6 +16,7 @@ const curveDebugLayer = svg('g', { 'pointer-events': 'none', 'aria-hidden': 'tru
 canvas.insertBefore(curveDebugLayer, drawing);
 const surface = $('surface');
 const storageKey = 'diagrammer-document-v1';
+const categoryKey = 'diagrammer-toolbox-category';
 const tools = {
   select: { name: 'Select', shortcut: 'V' }, ...TYPES,
   transition: { name: 'Transition', shortcut: 'A' },
@@ -29,6 +30,9 @@ const notationTools = {
   class: ['class', 'relationship'],
 };
 const arrowTools = { flow: 'dfd', transition: 'sfd', call: 'psd', relationship: 'class' };
+const toolCategory = kind => Object.keys(notationTools).find(notation => notationTools[notation].includes(kind));
+const itemTool = item => item.kind !== 'flow' ? item.kind
+  : Object.keys(arrowTools).find(tool => arrowTools[tool] === (item.notation ?? 'dfd')) ?? 'flow';
 const callFields = {
   'outgoing-data': 'outgoingData', 'incoming-data': 'incomingData',
   'outgoing-side': 'outgoingSide', 'incoming-side': 'incomingSide',
@@ -51,6 +55,7 @@ let previousPaste = null;
 let pointerOnCanvas = null;
 let drag = null;
 let lastClick = null;
+let itemClick = null;
 let past = [];
 let future = [];
 let editingField = null;
@@ -104,7 +109,7 @@ for (const [kind, details] of Object.entries(tools)) {
     setTool(kind);
     canvas.focus({ preventScroll: true });
   });
-  const group = Object.keys(notationTools).find(notation => notationTools[notation].includes(kind));
+  const group = toolCategory(kind);
   $(group ? group + '-symbols' : kind + '-tool').append(button);
 }
 for (const font of Object.keys(FONTS)) $('font').add(new Option(font));
@@ -114,7 +119,22 @@ function openNotationTools() {
   return notationTools[group] ?? [];
 }
 
+function openCategory(category) {
+  $(category + '-tools').open = true;
+  try { localStorage.setItem(categoryKey, category); } catch { /* Optional preference. */ }
+}
+
+try {
+  const category = localStorage.getItem(categoryKey);
+  if (Object.hasOwn(notationTools, category)) $(category + '-tools').open = true;
+} catch { /* Leave the default toolbox open when storage is unavailable. */ }
+
 for (const section of document.querySelectorAll('.notation-tools')) {
+  section.querySelector('summary').addEventListener('click', event => {
+    if (section.open) return;
+    event.preventDefault();
+    openCategory(section.id.slice(0, -6));
+  });
   section.addEventListener('toggle', () => {
     if (activeTool !== 'select' && activeTool !== 'text' && !openNotationTools().includes(activeTool)) setTool('select');
   });
@@ -126,6 +146,19 @@ function itemById(id) {
 
 function onlySelected() {
   return selected.size === 1 ? itemById(selected.values().next().value) : null;
+}
+
+function selectedItems() {
+  return state.items.filter(item => selected.has(item.id));
+}
+
+function openSelectionCategory(items = selectedItems()) {
+  const categories = new Set(items.map(item => toolCategory(itemTool(item))).filter(Boolean));
+  if (categories.size === 1) openCategory(categories.values().next().value);
+}
+
+function editableSelection(items = selectedItems()) {
+  return items.length && items.every(item => itemTool(item) === itemTool(items[0])) ? items : [];
 }
 
 function remember(previous) {
@@ -142,11 +175,13 @@ function update(next, field = null) {
   paint();
 }
 
-function updateItem(item, change, field = null) {
-  if (!item) return;
-  const edited = typeof change === 'function' ? change(item) : { ...item, ...change };
-  if (edited === item || Object.keys(edited).every(key => edited[key] === item[key])) return;
-  update({ ...state, items: state.items.map(entry => entry.id === item.id ? edited : entry) }, field);
+function updateSelection(change, field = null) {
+  const edited = new Map();
+  for (const item of editableSelection()) {
+    const next = typeof change === 'function' ? change(item) : { ...item, ...change };
+    if (next !== item && Object.keys(next).some(key => next[key] !== item[key])) edited.set(item.id, next);
+  }
+  if (edited.size) update({ ...state, items: state.items.map(item => edited.get(item.id) ?? item) }, field);
 }
 
 function history(source, destination) {
@@ -232,24 +267,39 @@ function paintTip() {
 }
 
 function paintSelection() {
-  const item = onlySelected();
-  const shapeCount = state.items.filter(entry => selected.has(entry.id) && isDiagramShape(entry)).length;
+  const chosen = selectedItems();
+  const editable = editableSelection(chosen);
+  const item = editable[0];
+  const shapeCount = chosen.filter(isDiagramShape).length;
   $('selection-fields').hidden = !selected.size;
   $('selection-empty').hidden = Boolean(selected.size);
   $('single-fields').hidden = !item;
+  $('batch-hint').hidden = editable.length < 2;
   $('arrange').hidden = shapeCount < 2;
   $('distribute').hidden = shapeCount < 3;
   if (!selected.size) return;
   const programCall = item?.notation === 'psd';
   const relationship = item?.notation === 'class';
-  const kind = relationship ? 'relationship' : programCall ? 'call' : item?.notation === 'sfd' ? 'transition' : item?.kind;
-  $('selection-name').textContent = item ? tools[kind].name : selected.size + ' objects selected';
+  const kind = item && itemTool(item);
+  $('selection-name').textContent = chosen.length === 1 ? tools[kind].name : chosen.length + ' objects selected';
   $('selection-icon').innerHTML = icon(kind ?? 'shapes');
   if (!item) return;
-  keepValue('label', item.label);
+  const common = get => {
+    const value = get(item);
+    return editable.every(entry => get(entry) === value) ? value : undefined;
+  };
+  const showCommon = (id, field, fallback = '') => {
+    const value = common(entry => entry[field] ?? fallback);
+    const input = $(id);
+    if (input.tagName === 'SELECT') {
+      if (value === undefined) input.selectedIndex = -1;
+      else input.value = value;
+    } else keepValue(id, value ?? '');
+  };
+  showCommon('label', 'label');
   $('label-caption').textContent = item.kind === 'class' ? 'Class name' : relationship ? 'Relationship name' : 'Label';
-  $('font').value = item.font;
-  keepValue('font-size', item.size);
+  showCommon('font', 'font');
+  showCommon('font-size', 'size');
   $('label-fields').hidden = isStateMarker(item);
   $('element-label').hidden = programCall;
   $('dimensions').hidden = item.kind === 'flow' || item.kind === 'text' || isStateMarker(item);
@@ -258,30 +308,37 @@ function paintSelection() {
   $('class-fields').hidden = item.kind !== 'class';
   $('relationship-fields').hidden = !relationship;
   if (item.kind === 'class') {
-    for (const [id, field] of Object.entries(classFields)) keepValue(id, item[field] ?? '');
+    for (const [id, field] of Object.entries(classFields)) showCommon(id, field);
   }
   if (relationship) {
-    const choices = state.items.filter(node => node.kind === 'class' && node.id !== item.from.node && node.id !== item.to.node);
+    const endpoints = new Set(editable.flatMap(entry => [entry.from.node, entry.to.node]));
+    const currentClasses = new Set(editable.map(entry => entry.associationClass));
+    const choices = state.items.filter(node => node.kind === 'class' && (!endpoints.has(node.id) || currentClasses.has(node.id)));
     $('association-class').replaceChildren(new Option('None', ''),
-      ...choices.map(node => new Option(node.label.trim() || 'Unnamed class', node.id)));
-    $('association-class').value = item.associationClass ?? '';
-    for (const [id, field] of Object.entries(relationshipFields)) keepValue(id, item[field] ?? '');
+      ...choices.map(node => {
+        const option = new Option(node.label.trim() || 'Unnamed class', node.id);
+        option.disabled = endpoints.has(node.id);
+        return option;
+      }));
+    for (const [id, field] of Object.entries(relationshipFields)) showCommon(id, field);
   }
   if (programCall) {
-    for (const [id, field] of Object.entries(callFields)) keepValue(id, item[field] ?? '');
+    for (const [id, field] of Object.entries(callFields)) showCommon(id, field);
   }
   if (item.kind === 'flow') {
-    $('straight').disabled = Boolean(isStateLoop(item));
-    $('transition-label-actions').hidden = item.notation !== 'sfd' || !item.label.trim();
-    $('rotate-label').setAttribute('aria-pressed', Boolean(item.labelUpsideDown));
-    $('reset-label').hidden = !item.label || !(item.labelPosition || item.labelOffset || item.labelOpposite || item.labelUpsideDown);
-    for (const [id, active] of [['straight', !item.control], ['curve', Boolean(item.control)]]) {
+    const curved = common(entry => Boolean(entry.control));
+    $('straight').disabled = editable.some(isStateLoop);
+    $('transition-label-actions').hidden = item.notation !== 'sfd' || !editable.some(entry => entry.label.trim());
+    $('rotate-label').setAttribute('aria-pressed', common(entry => Boolean(entry.labelUpsideDown)) ?? 'mixed');
+    $('reset-label').hidden = !editable.some(entry => entry.label &&
+      (entry.labelPosition || entry.labelOffset || entry.labelOpposite || entry.labelUpsideDown));
+    for (const [id, active] of [['straight', curved === false], ['curve', curved === true]]) {
       $(id).classList.toggle('active', active);
       $(id).setAttribute('aria-pressed', active);
     }
   } else if (item.kind !== 'text') {
-    keepValue('width', Math.round(item.w));
-    keepValue('height', Math.round(item.h));
+    keepValue('width', common(entry => Math.round(entry.w)) ?? '');
+    keepValue('height', common(entry => Math.round(entry.h)) ?? '');
   }
 }
 
@@ -468,10 +525,11 @@ function moveEndpoint(point, flow, handle, snapshot) {
 }
 
 function appendItem(kind, props) {
-  const item = { id: crypto.randomUUID(), kind, label: '', font: 'Arial', size: 16, ...props };
+  const item = { id: crypto.randomUUID(), kind, label: '', font: 'Arial', size: DEFAULT_FONT_SIZE, ...props };
   selected = new Set([item.id]);
   activeTool = 'select';
   pending = null;
+  openSelectionCategory([item]);
   update({ ...state, items: [...state.items, item] });
   if (kind === 'text') focusLabel();
 }
@@ -481,6 +539,7 @@ function insertItems(items, offset) {
   selected = new Set(copies.map(item => item.id));
   pendingInsert = null;
   activeTool = 'select';
+  openSelectionCategory(copies);
   update({ ...state, items: [...state.items, ...copies] });
 }
 
@@ -511,9 +570,26 @@ function trackPointer(event) {
 
 canvas.addEventListener('pointerenter', trackPointer);
 canvas.addEventListener('pointerleave', () => { pointerOnCanvas = null; });
+canvas.addEventListener('selectstart', event => event.preventDefault());
+canvas.addEventListener('dragstart', event => event.preventDefault());
+
+function visibleSelectionBounds() {
+  const visible = drawing.cloneNode(true);
+  visible.removeAttribute('id');
+  visible.setAttribute('visibility', 'hidden');
+  for (const hit of visible.querySelectorAll('[data-hit-area]')) hit.remove();
+  canvas.append(visible);
+  try {
+    return new Map([...visible.children].filter(element => element.querySelector('path, rect, ellipse, circle, polygon, text'))
+      .map(element => [element.dataset.item, element.getBBox()]));
+  } finally {
+    visible.remove();
+  }
+}
 
 canvas.addEventListener('pointerdown', event => {
   if (drag || (event.button !== 0 && event.button !== 1)) return;
+  itemClick = null;
   trackPointer(event);
   canvas.focus({ preventScroll: true });
   event.preventDefault();
@@ -540,9 +616,9 @@ canvas.addEventListener('pointerdown', event => {
       pending = { kind: 'flow', notation, from: target, to: target };
       paint();
     } else if (notation === 'sfd' && pending.from.node === target.node && itemById(target.node)?.kind === 'state') {
-      appendItem('flow', { notation, ...stateLoop(target.node), size: 14 });
+      appendItem('flow', { notation, ...stateLoop(target.node) });
     } else if (notation === 'class' || !sameEndpoint(pending.from, target)) {
-      appendItem('flow', { notation, from: pending.from, to: target, control: null, size: 14 });
+      appendItem('flow', { notation, from: pending.from, to: target, control: null });
     }
     return;
   }
@@ -563,25 +639,18 @@ canvas.addEventListener('pointerdown', event => {
   }
   if (!item) {
     lastClick = null;
-    const bounds = new Map([...drawing.children].map(element => [element.dataset.item, element.getBBox()]));
+    const bounds = visibleSelectionBounds();
     beginDrag(event, 'marquee', { start: point, bounds, previousSelection: selected, extend: event.shiftKey });
     return;
   }
   if (event.shiftKey) {
+    selected = new Set(selected);
     if (selected.has(item.id)) selected.delete(item.id);
     else selected.add(item.id);
   } else if (!selected.has(item.id)) selected = new Set([item.id]);
-  const click = { id: item.id, time: event.timeStamp, x: event.clientX, y: event.clientY };
-  const doubleClick = !event.shiftKey && lastClick?.id === click.id &&
-    click.time - lastClick.time < 480 && Math.hypot(click.x - lastClick.x, click.y - lastClick.y) < 7;
-  if (doubleClick) {
-    lastClick = null;
-    selected = new Set([item.id]);
-    paint();
-    focusLabel();
-    return;
-  }
-  lastClick = event.shiftKey ? null : click;
+  openSelectionCategory();
+  if (event.shiftKey) lastClick = null;
+  else itemClick = { id: item.id, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   if (!event.shiftKey && event.target.closest('[data-flow-label]')) {
     const geometry = arrowGeometry(item, state.items, state.stroke);
     beginDrag(event, 'label', { id: item.id, geometry, labelCenter: flowLabelCenter(item, geometry, state.stroke) });
@@ -593,6 +662,9 @@ canvas.addEventListener('pointerdown', event => {
 
 canvas.addEventListener('pointermove', event => {
   if (drag && drag.pointerId !== event.pointerId) return;
+  if (itemClick?.pointerId === event.pointerId && Math.hypot(event.clientX - itemClick.x, event.clientY - itemClick.y) >= 3) {
+    itemClick = lastClick = null;
+  }
   trackPointer(event);
   const point = location(event);
   if (!drag) {
@@ -667,6 +739,7 @@ function finishDrag(event, canceled = false) {
     if (canceled) selected = previousSelection;
     else if (moved) selected = itemsInMarquee(marqueeBox(start, location(event)), bounds, extend ? previousSelection : []);
     else if (!extend) selected = new Set();
+    if (!canceled && moved) openSelectionCategory();
   } else if (moved && type !== 'pan') {
     if (canceled) state = snapshot;
     else {
@@ -686,8 +759,25 @@ function finishDrag(event, canceled = false) {
   paint();
 }
 
-canvas.addEventListener('pointerup', event => finishDrag(event));
-canvas.addEventListener('pointercancel', event => finishDrag(event, true));
+canvas.addEventListener('pointerup', event => {
+  const click = itemClick?.pointerId === event.pointerId ? itemClick : null;
+  itemClick = null;
+  finishDrag(event);
+  if (!click) return;
+  const time = event.timeStamp;
+  if (lastClick?.id === click.id && time - lastClick.time < 480 &&
+      Math.hypot(click.x - lastClick.x, click.y - lastClick.y) < 7) {
+    lastClick = null;
+    selected = new Set([click.id]);
+    openSelectionCategory();
+    paint();
+    focusLabel();
+  } else lastClick = { ...click, time };
+});
+canvas.addEventListener('pointercancel', event => {
+  itemClick = lastClick = null;
+  finishDrag(event, true);
+});
 canvas.addEventListener('wheel', event => {
   event.preventDefault();
   if (drag) return;
@@ -740,34 +830,33 @@ for (const button of document.querySelectorAll('[data-space]')) {
     if (items !== state.items) update({ ...state, items });
   });
 }
-$('straight').addEventListener('click', () => updateItem(onlySelected(), item => withCurve(item, false, state.items, state.stroke)));
-$('curve').addEventListener('click', () => updateItem(onlySelected(), item => withCurve(item, true, state.items, state.stroke)));
-$('reverse').addEventListener('click', () => updateItem(onlySelected(), item => reverseFlow(item, state.items)));
-$('swap-label-side').addEventListener('click', () => updateItem(onlySelected(), swapTransitionLabelSide));
-$('rotate-label').addEventListener('click', () => updateItem(onlySelected(), item => ({
+$('straight').addEventListener('click', () => updateSelection(item => withCurve(item, false, state.items, state.stroke)));
+$('curve').addEventListener('click', () => updateSelection(item => withCurve(item, true, state.items, state.stroke)));
+$('reverse').addEventListener('click', () => updateSelection(item => reverseFlow(item, state.items)));
+$('swap-label-side').addEventListener('click', () => updateSelection(swapTransitionLabelSide));
+$('rotate-label').addEventListener('click', () => updateSelection(item => ({
   ...item, labelUpsideDown: !item.labelUpsideDown,
 })));
-$('reset-label').addEventListener('click', () => updateItem(onlySelected(), {
+$('reset-label').addEventListener('click', () => updateSelection({
   labelOffset: null, labelPosition: null, labelOpposite: null, labelUpsideDown: null,
 }));
 for (const [id, field] of Object.entries({ ...callFields, ...classFields, ...relationshipFields })) {
   const input = $(id);
   const text = input.tagName !== 'SELECT';
   input.addEventListener(text ? 'input' : 'change', () => {
-    const item = onlySelected();
-    if (item) updateItem(item, { [field]: input.value }, text ? id : null);
+    updateSelection({ [field]: input.value }, text ? id : null);
   });
   if (text) input.addEventListener('blur', () => { editingField = null; });
 }
 $('font').addEventListener('change', event => {
-  updateItem(onlySelected(), { font: event.target.value });
+  if (event.target.value) updateSelection({ font: event.target.value });
   canvas.focus({ preventScroll: true });
 });
 
 for (const [id, prop] of [['title', 'title'], ['thickness', 'stroke'], ['label', 'label']]) {
   $(id).addEventListener('input', event => {
     const value = id === 'thickness' ? event.target.valueAsNumber : event.target.value;
-    if (id === 'label') updateItem(onlySelected(), { label: value }, id);
+    if (id === 'label') updateSelection({ label: value }, id);
     else if (state[prop] !== value) update({ ...state, [prop]: value }, id);
   });
   $(id).addEventListener('blur', () => { editingField = null; });
@@ -776,13 +865,17 @@ $('thickness').addEventListener('change', () => { editingField = null; });
 
 for (const [id, prop] of [['font-size', 'size'], ['width', 'w'], ['height', 'h']]) {
   $(id).addEventListener('change', event => {
-    const item = onlySelected();
-    if (!item) return;
     const input = event.target;
     const numeric = input.valueAsNumber;
-    const value = Number.isFinite(numeric) ? clamp(numeric, Number(input.min), Number(input.max)) : item[prop];
+    if (!Number.isFinite(numeric)) {
+      const entries = editableSelection();
+      const first = entries[0]?.[prop];
+      input.value = first != null && entries.every(item => item[prop] === first) ? first : '';
+      return;
+    }
+    const value = clamp(numeric, Number(input.min), Number(input.max));
     input.value = value;
-    updateItem(item, { [prop]: value });
+    updateSelection({ [prop]: value });
   });
 }
 
@@ -963,6 +1056,7 @@ document.addEventListener('keydown', event => {
   } else if (modifier && key === 'a') {
     event.preventDefault();
     selected = new Set(state.items.map(item => item.id));
+    openSelectionCategory();
     setTool('select');
   } else if (!modifier) {
     if (key === 'delete' || key === 'backspace') {

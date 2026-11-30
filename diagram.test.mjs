@@ -14,14 +14,15 @@ test('editor shortcuts respect Latin keys and fall back to physical keys for Gre
   assert.equal(shortcutKey({ key: 'Unidentified', code: 'KeyP' }), 'unidentified');
 });
 
-test('marquee selects enclosed items in any drag direction and can extend a selection', () => {
+test('marquee selects visible box centers in any drag direction and can extend a selection', () => {
   const box = marqueeBox({ x: 90, y: 70 }, { x: 15, y: 20 });
   assert.deepEqual(box, { x: 15, y: 20, width: 75, height: 50 });
   const bounds = new Map([
     ['inside', { x: 25, y: 30, width: 65, height: 10 }],
     ['partial', { x: 5, y: 30, width: 30, height: 10 }],
+    ['edge-only', { x: 0, y: 30, width: 20, height: 10 }],
   ]);
-  assert.deepEqual(itemsInMarquee(box, bounds, new Set(['existing'])), new Set(['existing', 'inside']));
+  assert.deepEqual(itemsInMarquee(box, bounds, new Set(['existing'])), new Set(['existing', 'inside', 'partial']));
 });
 
 test('snap rounds to visible grid intersections around the canvas origin', () => {

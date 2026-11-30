@@ -21,6 +21,7 @@ export const FONTS = {
 export const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 export const GRID_SIZE = 22;
+export const DEFAULT_FONT_SIZE = 16;
 
 export function shortcutKey({ key, code }) {
   if (/^\p{Letter}$/u.test(key) && !/^[a-z]$/i.test(key) && /^Key[A-Z]$/.test(code)) {
@@ -76,9 +77,9 @@ export function marqueeBox(start, end) {
 export function itemsInMarquee(box, bounds, base) {
   const selected = new Set(base);
   for (const [id, item] of bounds) {
-    if (item.x >= box.x && item.y >= box.y &&
-      item.x + item.width <= box.x + box.width &&
-      item.y + item.height <= box.y + box.height) selected.add(id);
+    const x = item.x + item.width / 2;
+    const y = item.y + item.height / 2;
+    if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) selected.add(id);
   }
   return selected;
 }
@@ -922,12 +923,12 @@ export function removeItems(items, ids) {
 
 export function sampleDiagram() {
   const label = (id, kind, x, y, text, dimensions = {}) => ({
-    id, kind, x, y, label: text, font: 'Arial', size: 16,
+    id, kind, x, y, label: text, font: 'Arial', size: DEFAULT_FONT_SIZE,
     w: TYPES[kind].w, h: TYPES[kind].h, ...dimensions,
   });
   const flow = (id, from, to, text, control = null) => ({
     id, kind: 'flow', from: { node: from }, to: { node: to }, label: text,
-    font: 'Arial', size: 14, control,
+    font: 'Arial', size: DEFAULT_FONT_SIZE, control,
   });
   return {
     title: 'Order processing',

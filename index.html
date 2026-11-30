@@ -14,7 +14,7 @@
     <div class="document-title"><span data-icon="file"></span><input id="title" aria-label="Diagram name" maxlength="70" placeholder="Untitled diagram"><span data-icon="edit"></span></div>
     <div class="top-actions">
       <button id="download" class="button dark" data-icon-prefix="download" title="Download transparent PNG"><span>PNG</span></button>
-      <button id="copy" class="button primary" data-icon-prefix="copy"><span>Copy diagram</span></button>
+      <button id="copy" class="button primary" data-icon-prefix="copy" title="Copy as a transparent PNG"><span>Copy diagram</span></button>
     </div>
   </header>
 
@@ -93,6 +93,7 @@
         <div id="selection-fields" hidden>
           <div class="selection-name"><span id="selection-icon"></span><strong id="selection-name"></strong></div>
           <div id="single-fields">
+            <p id="batch-hint" class="batch-hint" hidden>Changes apply to all selected elements. Mixed values appear blank.</p>
             <div id="label-fields">
               <div id="element-label">
                 <label class="field" id="label-caption" for="label">Label</label>
@@ -200,7 +201,6 @@
           <button id="remove" class="button full delete" data-icon-prefix="trash">Delete selection</button>
         </div>
       </section>
-      <div class="inspector-footer"><span data-icon="info"></span><p>Copy puts a transparent PNG on the clipboard.</p></div>
     </aside>
   </main>
   <input id="json-file" type="file" accept=".json,application/json" hidden>
