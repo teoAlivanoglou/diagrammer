@@ -1,4 +1,4 @@
-import { arrowGeometry, classCompartments, flowLabelPlacement, flowLabelPosition, FONTS, isDiagramShape, isStateMarker, programCoupleGeometry, segmentPath, stateCorner, visibleCurve, visibleFlow } from './diagram.mjs';
+import { arrowGeometry, classAssociationPort, classCompartments, flowLabelPlacement, flowLabelPosition, FONTS, isDiagramShape, isStateMarker, programCoupleGeometry, segmentPath, stateCorner, visibleCurve, visibleFlow } from './diagram.mjs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 export const INK = '#25324a';
@@ -174,7 +174,7 @@ function drawClass(item, stroke, interactive) {
   return box;
 }
 
-function drawClassRelationship(group, item, geometry, stroke) {
+function drawClassRelationship(group, item, geometry, stroke, items) {
   const points = geometry.points;
   if (points.length < 2) return;
   const segments = points.slice(1).map((end, i) => {
@@ -185,7 +185,8 @@ function drawClassRelationship(group, item, geometry, stroke) {
   });
   const first = segments[0];
   const last = segments.at(-1);
-  const depth = item.relationship === 'inheritance' ? 14 : item.relationship === 'aggregation' ? 19 : 0;
+  const diamond = item.relationship === 'aggregation' || item.relationship === 'composition';
+  const depth = item.relationship === 'inheritance' ? 14 : diamond ? 19 : 0;
   const marker = Math.min(depth, last.length * 0.8);
   const back = distance => ({
     x: last.end.x - last.axis.x * distance, y: last.end.y - last.axis.y * distance,
@@ -193,37 +194,59 @@ function drawClassRelationship(group, item, geometry, stroke) {
   const shaft = segments.map(({ start, end }, i) => ({ start, end: i === segments.length - 1 ? back(marker) : end }));
   let masks = [];
   const captions = [];
+  let distance = segments.reduce((total, segment) => total + segment.length, 0) / 2;
+  const middle = segments.find(segment => {
+    if (distance <= segment.length) return true;
+    distance -= segment.length;
+    return false;
+  }) ?? last;
+  const placement = { x: middle.start.x + middle.axis.x * distance, y: middle.start.y + middle.axis.y * distance, anchor: 'middle' };
   if (item.label.trim()) {
-    let distance = segments.reduce((total, segment) => total + segment.length, 0) / 2;
-    for (const segment of segments) {
-      if (distance <= segment.length) {
-        const { start, axis } = segment;
-        const placement = { x: start.x + axis.x * distance, y: start.y + axis.y * distance, anchor: 'middle' };
-        const metrics = measureLabel(item, undefined, true);
-        masks = flowLabelWordBoxes(placement, metrics, item.size, stroke['stroke-width']);
-        captions.push(label(item, placement.x, placement.y, 'middle', metrics));
-        break;
-      }
-      distance -= segment.length;
+    const metrics = measureLabel(item, undefined, true);
+    masks = flowLabelWordBoxes(placement, metrics, item.size, stroke['stroke-width']);
+    captions.push(label(item, placement.x, placement.y, 'middle', metrics));
+    if (item.readingDirection) {
+      const { width, height } = labelInkSize(metrics, item.size);
+      const sign = item.readingDirection === 'reverse' ? -1 : 1;
+      const axis = { x: middle.axis.x * sign, y: middle.axis.y * sign };
+      const gap = Math.abs(axis.x) * width / 2 + Math.abs(axis.y) * height / 2 + 6;
+      const base = { x: placement.x + axis.x * gap, y: placement.y + axis.y * gap };
+      const triangle = [1, -1].map(side => ({ x: base.x - 3 * axis.y * side, y: base.y + 3 * axis.x * side }));
+      triangle.unshift({ x: base.x + 6 * axis.x, y: base.y + 6 * axis.y });
+      const x = Math.min(...triangle.map(point => point.x)) - 2;
+      const y = Math.min(...triangle.map(point => point.y)) - 2;
+      masks.push({ x, y, width: Math.max(...triangle.map(point => point.x)) - x + 2,
+        height: Math.max(...triangle.map(point => point.y)) - y + 2 });
+      captions.push(svg('polygon', { points: triangle.map(point => point.x + ',' + point.y).join(' '),
+        fill: stroke.stroke, 'data-reading-direction': '' }));
     }
   }
   const path = shaft.flatMap(segment => visibleCurve(segment, masks)).map(segmentPath).join(' ');
   if (path) group.append(svg('path', { d: path, ...stroke }));
   if (marker) {
-    const center = back(item.relationship === 'aggregation' ? marker / 2 : marker);
+    const center = back(diamond ? marker / 2 : marker);
     const wing = sign => ({
       x: center.x - last.axis.y * marker * 0.37 * sign,
       y: center.y + last.axis.x * marker * 0.37 * sign,
     });
-    const outline = item.relationship === 'aggregation'
+    const outline = diamond
       ? [last.end, wing(1), back(marker), wing(-1)] : [last.end, wing(1), wing(-1)];
     group.append(svg('polygon', {
       points: outline.map(point => point.x + ',' + point.y).join(' '), ...stroke,
+      ...(item.relationship === 'composition' && { fill: stroke.stroke }),
     }));
   }
-  for (const [text, segment, origin, direction, glyph] of [
-    [item.fromMultiplicity, first, first.start, 1, 0],
-    [item.toMultiplicity, last, last.end, -1, marker],
+  const associationClass = items.find(node => node.id === item.associationClass && node.kind === 'class');
+  if (associationClass) {
+    const endpoint = classAssociationPort(associationClass, placement);
+    const pieces = visibleCurve({ start: placement, end: endpoint }, masks).map(segmentPath).join(' ');
+    group.append(svg('path', { d: pieces, ...stroke, 'stroke-dasharray': '5 5', 'data-association-class': '' }));
+  }
+  for (const [text, segment, origin, direction, glyph, across] of [
+    [item.fromMultiplicity, first, first.start, 1, 0, 1],
+    [item.toMultiplicity, last, last.end, -1, marker, 1],
+    [item.fromRole, first, first.start, 1, 0, -1],
+    [item.toRole, last, last.end, -1, marker, -1],
   ]) {
     if (!text?.trim()) continue;
     const { axis, length } = segment;
@@ -232,8 +255,8 @@ function drawClassRelationship(group, item, geometry, stroke) {
     const annotation = { ...item, label: text, size: Math.max(8, item.size - 2) };
     const metrics = measureLabel(annotation);
     const { width, height } = labelInkSize(metrics, annotation.size);
-    const clearance = 5 + (Math.abs(normal.x) * width + Math.abs(normal.y) * height) / 2;
-    const along = direction * Math.min(length / 2, glyph + 15);
+    const clearance = across * (5 + (Math.abs(normal.x) * width + Math.abs(normal.y) * height) / 2);
+    const along = direction * Math.min(length / 2, glyph + Math.max(15, (Math.abs(axis.x) * width + Math.abs(axis.y) * height) / 2 + 5));
     captions.push(label(annotation, origin.x + axis.x * along + normal.x * clearance,
       origin.y + axis.y * along + normal.y * clearance, 'middle', metrics));
   }
@@ -317,7 +340,7 @@ export function drawItem(item, state, selected = false, interactive = false, zoo
       return group;
     }
     if (item.notation === 'class') {
-      drawClassRelationship(group, item, g, stroke);
+      drawClassRelationship(group, item, g, stroke, state.items);
       return group;
     }
     let masks;

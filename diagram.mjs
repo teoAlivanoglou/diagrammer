@@ -290,6 +290,9 @@ function closestPort(node, toward) {
 }
 
 function basePorts(from, to, flow) {
+  if (flow.notation === 'class' && from === to && from.kind === 'class') {
+    return [-0.34, 0.34].map(offset => pinnedPort(from, { side: 'right', offset }));
+  }
   if (flow.notation === 'class' && flow.routing === 'orthogonal') {
     const vertical = Math.abs(to.y - from.y) >= Math.abs(to.x - from.x);
     const forward = vertical ? to.y >= from.y : to.x >= from.x;
@@ -637,9 +640,19 @@ export function arrowGeometry(flow, items, stroke) {
     y: end.y - length * Math.sin(angle + offset),
   }));
   let points;
+  let junction;
   if (flow.notation === 'class') {
-    points = [start];
-    if (flow.routing === 'orthogonal') {
+    const shared = sharedClassBranch(flow, items);
+    if (shared) {
+      ({ start, end, junction } = shared);
+      const { axis, x, y } = junction;
+      points = [start, axis === 'x' ? { x, y: start.y } : { x: start.x, y }, { x, y }, end];
+    } else if (flow.from.node && flow.from.node === flow.to.node) {
+      points = [start, { x: start.x + 48, y: start.y }, { x: end.x + 48, y: end.y }, end];
+    } else {
+      points = [start];
+    }
+    if (points.length === 1 && (flow.routing === 'orthogonal' || flow.routing === 'shared')) {
       const horizontal = ports.startNormal ? Boolean(ports.startNormal.x) : Math.abs(end.x - start.x) > Math.abs(end.y - start.y);
       if (ports.endNormal && Boolean(ports.endNormal.x) !== horizontal) {
         points.push(horizontal ? { x: end.x, y: start.y } : { x: start.x, y: end.y });
@@ -649,11 +662,40 @@ export function arrowGeometry(flow, items, stroke) {
         points.push({ x: start.x, y: middle.y }, { x: end.x, y: middle.y });
       }
     }
-    points.push(end);
+    if (points.at(-1) !== end) points.push(end);
     points = points.filter((point, i) => i === 0 || point.x !== points[i - 1].x || point.y !== points[i - 1].y);
   }
   const path = points ? 'M ' + points.map(point => point.x + ' ' + point.y).join(' L ') : segmentPath({ start, end, control });
-  return { start, end, control, center, wings, path, points, manualPortsAdjusted: ports.manualPortsAdjusted };
+  return { start, end, control, center, wings, path, points, junction, manualPortsAdjusted: ports.manualPortsAdjusted };
+}
+
+export function classAssociationPort(node, toward) {
+  return closestPort(node, toward).point;
+}
+
+function sharedClassBranch(flow, items) {
+  if (flow.routing !== 'shared' || !flow.id || !flow.from.node || !flow.to.node ||
+      flow.from.node === flow.to.node || !['inheritance', 'aggregation', 'composition'].includes(flow.relationship)) return null;
+  const target = endpointPosition(flow.to, items);
+  const branches = items.filter(item => item.kind === 'flow' && item.notation === 'class' && item.routing === 'shared' &&
+    item.relationship === flow.relationship && item.to.node === target.id && item.from.node && item.from.node !== target.id);
+  const sources = branches.map(item => endpointPosition(item.from, items));
+  if (sources.length < 2) return null;
+  const index = branches.findIndex(item => item.id === flow.id);
+  if (index < 0 || target.kind !== 'class' || sources.some(node => node.kind !== 'class')) return null;
+  const axisChoices = [['y', 'bottom', 'top'], ['x', 'right', 'left']];
+  for (const [axis, positive, negative] of axisChoices) {
+    const direction = Math.sign(sources[0][axis] - target[axis]);
+    const end = pinnedPort(target, { side: direction > 0 ? positive : negative, offset: 0 }).point;
+    const starts = sources.map(node => pinnedPort(node, { side: direction > 0 ? negative : positive, offset: 0 }).point);
+    const clearance = Math.min(...starts.map(point => (point[axis] - end[axis]) * direction));
+    if (clearance < 34) continue;
+    const offset = branches.find(item => item.junctionOffset != null)?.junctionOffset ?? clearance / 2;
+    const point = { ...end, [axis]: end[axis] + direction * Math.max(19, Math.min(clearance - 12, offset)) };
+    return { start: starts[index], end, junction: { ...point, axis, direction, origin: end[axis],
+      ids: branches.map(item => item.id) } };
+  }
+  return null;
 }
 
 export function programCoupleGeometry(call, direction, side, distance) {
@@ -871,7 +913,11 @@ export function withCurve(flow, curved, items, stroke = 2) {
 
 export function removeItems(items, ids) {
   return items.filter(item => !ids.has(item.id) && (item.kind !== 'flow' ||
-    (!ids.has(item.from.node) && !ids.has(item.to.node))));
+    (!ids.has(item.from.node) && !ids.has(item.to.node)))).map(item => {
+    if (!item.associationClass || !ids.has(item.associationClass)) return item;
+    const { associationClass, ...remaining } = item;
+    return remaining;
+  });
 }
 
 export function sampleDiagram() {

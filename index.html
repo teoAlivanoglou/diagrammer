@@ -114,17 +114,31 @@
               <select id="relationship-type">
                 <option value="">Association</option>
                 <option value="aggregation">Aggregation ◇</option>
+                <option value="composition">Composition ◆</option>
                 <option value="inheritance">Inheritance △</option>
               </select>
               <label class="field" for="relationship-routing">Line route</label>
               <select id="relationship-routing">
                 <option value="">Straight</option>
                 <option value="orthogonal">Right-angle</option>
+                <option value="shared">Shared branch</option>
               </select>
+              <label class="field" for="reading-direction">Read relationship name</label>
+              <select id="reading-direction">
+                <option value="">Either direction</option>
+                <option value="forward">Start to end ▸</option>
+                <option value="reverse">End to start ◂</option>
+              </select>
+              <label class="field" for="association-class">Association class</label>
+              <select id="association-class"><option value="">None</option></select>
               <label class="field" for="from-multiplicity">Start multiplicity</label>
               <input type="text" id="from-multiplicity" placeholder="e.g. 1">
               <label class="field" for="to-multiplicity">End multiplicity</label>
               <input type="text" id="to-multiplicity" placeholder="e.g. 0..*">
+              <label class="field" for="from-role">Start role</label>
+              <input type="text" id="from-role">
+              <label class="field" for="to-role">End role</label>
+              <input type="text" id="to-role">
             </div>
             <div id="dimensions" class="field-row sizes">
               <div><label class="field" for="width">Width</label><input id="width" type="number" min="24" max="1600"></div>

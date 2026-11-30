@@ -37,6 +37,8 @@ const classFields = { 'class-attributes': 'attributes', 'class-methods': 'method
 const relationshipFields = {
   'relationship-type': 'relationship', 'relationship-routing': 'routing',
   'from-multiplicity': 'fromMultiplicity', 'to-multiplicity': 'toMultiplicity',
+  'from-role': 'fromRole', 'to-role': 'toRole', 'reading-direction': 'readingDirection',
+  'association-class': 'associationClass',
 };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -205,7 +207,7 @@ function paintTip() {
   if (activeTool === 'call') {
     tip = pending ? 'Click the called module.' : 'Click the calling module.';
   } else if (activeTool === 'relationship') {
-    tip = pending ? 'Click the second class.' : 'Click the first class.';
+    tip = pending ? 'Click the second class, or click the same class for a loop.' : 'Click the first class.';
   } else if (activeTool === 'flow' || activeTool === 'transition') {
     tip = pending ? 'Click where the arrow should end.' : 'Click where the arrow should start.';
     if (pending && activeTool === 'transition' && itemById(pending.from.node)?.kind === 'state') {
@@ -259,6 +261,10 @@ function paintSelection() {
     for (const [id, field] of Object.entries(classFields)) keepValue(id, item[field] ?? '');
   }
   if (relationship) {
+    const choices = state.items.filter(node => node.kind === 'class' && node.id !== item.from.node && node.id !== item.to.node);
+    $('association-class').replaceChildren(new Option('None', ''),
+      ...choices.map(node => new Option(node.label.trim() || 'Unnamed class', node.id)));
+    $('association-class').value = item.associationClass ?? '';
     for (const [id, field] of Object.entries(relationshipFields)) keepValue(id, item[field] ?? '');
   }
   if (programCall) {
@@ -320,6 +326,11 @@ function paintCanvas() {
       }));
     }
     const g = arrowGeometry(item, state.items, state.stroke);
+    if (g.junction) overlays.append(svg('rect', {
+      x: g.junction.x - 5 / zoom, y: g.junction.y - 5 / zoom,
+      width: 10 / zoom, height: 10 / zoom, rx: 2 / zoom,
+      fill: '#7057e5', stroke: 'white', 'stroke-width': 1.5 / zoom, 'data-handle': 'junction',
+    }, svg('title', {}, 'Drag the shared junction')));
     if (g.control) {
       overlays.append(svg('path', {
         d: 'M ' + g.start.x + ' ' + g.start.y + ' L ' + g.control.x + ' ' + g.control.y + ' L ' + g.end.x + ' ' + g.end.y,
@@ -431,7 +442,9 @@ function completeTransition(flow) {
 function moveEndpoint(point, flow, handle, snapshot) {
   const other = handle === 'from' ? flow.to : flow.from;
   const accept = attachmentFilter(flow.notation);
-  const canLoop = flow.notation === 'sfd' && snapshot.items.find(item => item.id === other.node)?.kind === 'state';
+  const otherKind = snapshot.items.find(item => item.id === other.node)?.kind;
+  const canLoop = (flow.notation === 'sfd' && otherKind === 'state') ||
+    (flow.notation === 'class' && otherKind === 'class');
   if (!canLoop && sameEndpoint(snapEndpoint(point, snapshot.items, 0, undefined, accept), other)) return flow;
   const target = snapEndpoint(point, snapshot.items, 14 / zoom, canLoop ? undefined : other.node, accept);
   if (sameEndpoint(target, other) && (!canLoop || !target.node)) return flow;
@@ -446,6 +459,7 @@ function moveEndpoint(point, flow, handle, snapshot) {
           original.anchor?.angle === endpoint.anchor?.angle
         : original.x === endpoint.x && original.y === endpoint.y)) return flow;
   const updated = completeTransition({ ...flow, [handle]: endpoint });
+  if (updated.associationClass && updated.associationClass === endpoint.node) delete updated.associationClass;
   if (updated.control && updated.from.anchor && updated.to.anchor) {
     const { start, end, manualPortsAdjusted } = arrowGeometry(updated, snapshot.items, snapshot.stroke);
     if (manualPortsAdjusted || (isStateLoop(updated) && Math.hypot(start.x - end.x, start.y - end.y) < 8 / zoom)) return null;
@@ -527,7 +541,7 @@ canvas.addEventListener('pointerdown', event => {
       paint();
     } else if (notation === 'sfd' && pending.from.node === target.node && itemById(target.node)?.kind === 'state') {
       appendItem('flow', { notation, ...stateLoop(target.node), size: 14 });
-    } else if (!sameEndpoint(pending.from, target)) {
+    } else if (notation === 'class' || !sameEndpoint(pending.from, target)) {
       appendItem('flow', { notation, from: pending.from, to: target, control: null, size: 14 });
     }
     return;
@@ -540,7 +554,11 @@ canvas.addEventListener('pointerdown', event => {
   }
   if (handle && onlySelected()) {
     lastClick = null;
-    beginDrag(event, 'handle', { handle, id: onlySelected().id });
+    if (handle === 'junction') {
+      beginDrag(event, 'junction', { junction: arrowGeometry(onlySelected(), state.items, state.stroke).junction });
+    } else {
+      beginDrag(event, 'handle', { handle, id: onlySelected().id });
+    }
     return;
   }
   if (!item) {
@@ -618,6 +636,10 @@ canvas.addEventListener('pointermove', event => {
   }
   const move = p => ({ x: p.x + offsetX, y: p.y + offsetY });
   const items = drag.snapshot.items.map(item => {
+    if (drag.type === 'junction') {
+      const { axis, direction, origin, ids } = drag.junction;
+      return ids.includes(item.id) ? { ...item, junctionOffset: Math.max(0, (point[axis] - origin) * direction) } : item;
+    }
     if (drag.type === 'label') {
       return item.id === drag.id
         ? { ...item, labelOffset: null, labelPosition: flowLabelPosition(drag.geometry, move(drag.labelCenter)) } : item;

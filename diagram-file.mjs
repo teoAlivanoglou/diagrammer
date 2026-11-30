@@ -16,6 +16,7 @@ export function selectionFile(state, ids) {
       from: nodes.has(item.from.node) ? item.from : start,
       to: nodes.has(item.to.node) ? item.to : end,
     };
+    if (detached.associationClass && !nodes.has(detached.associationClass)) delete detached.associationClass;
     return control && (detached.from !== item.from || detached.to !== item.to)
       ? setCurveControl(detached, chosen, control, state.stroke) : detached;
   });
@@ -56,9 +57,12 @@ function validateItems(items) {
       if (!isEndpoint(item.from) || !isEndpoint(item.to) ||
         (item.notation != null && item.notation !== 'sfd' && item.notation !== 'psd' && item.notation !== 'class') ||
         (item.notation === 'class' && (item.control != null ||
-          ![undefined, '', 'aggregation', 'inheritance'].includes(item.relationship) ||
-          ![undefined, '', 'orthogonal'].includes(item.routing) ||
-          [item.fromMultiplicity, item.toMultiplicity].some(text => text != null && typeof text !== 'string'))) ||
+          ![undefined, '', 'aggregation', 'composition', 'inheritance'].includes(item.relationship) ||
+          ![undefined, '', 'orthogonal', 'shared'].includes(item.routing) ||
+          ![undefined, '', 'forward', 'reverse'].includes(item.readingDirection) ||
+          (item.junctionOffset != null && !between(item.junctionOffset, 0, 1e8)) ||
+          [item.fromMultiplicity, item.toMultiplicity, item.fromRole, item.toRole, item.associationClass]
+            .some(text => text != null && typeof text !== 'string'))) ||
         (item.notation === 'psd' && (item.control != null ||
           (item.callArrowhead != null && typeof item.callArrowhead !== 'boolean') ||
           (item.outgoingData != null && typeof item.outgoingData !== 'string') ||
@@ -90,6 +94,11 @@ function validateItems(items) {
     }
     if (item.kind === 'flow' && item.notation === 'sfd' && item.from.node && item.from.node === item.to.node &&
         nodes.get(item.from.node).kind !== 'state') throw new Error('A self-transition must attach to a state.');
+    if (item.kind === 'flow' && item.notation === 'class' && item.associationClass &&
+        (nodes.get(item.associationClass)?.kind !== 'class' ||
+          item.associationClass === item.from.node || item.associationClass === item.to.node)) {
+      throw new Error('Invalid association class.');
+    }
   }
 }
 
@@ -120,7 +129,8 @@ export function instantiateItems(items, offset, makeId = () => crypto.randomUUID
   return normalizeItems(items).map(item => {
     const id = ids.get(item.id);
     return item.kind === 'flow'
-      ? { ...item, id, from: endpoint(item.from), to: endpoint(item.to) }
+      ? { ...item, id, from: endpoint(item.from), to: endpoint(item.to),
+        ...(item.associationClass && { associationClass: ids.get(item.associationClass) }) }
       : { ...item, id, ...translate(item) };
   });
 }

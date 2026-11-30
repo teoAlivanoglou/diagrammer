@@ -71,6 +71,29 @@ test('curves use one control point, and straightening removes it', () => {
   assert.equal(withCurve(curved, false, items).control, null);
 });
 
+test('class loops clear the box and related branches agree on a movable junction', () => {
+  const box = (id, x, y) => ({ id, x, y, w: 200, h: 100, kind: 'class', size: 16, label: id });
+  const parent = box('parent', 0, 0);
+  const childA = box('child-a', -150, 240);
+  const childB = box('child-b', 150, 275);
+  const relation = (id, from, to) => ({ id, kind: 'flow', notation: 'class', relationship: 'composition',
+    routing: 'shared', from: { node: from.id }, to: { node: to.id } });
+  const a = relation('a', childA, parent);
+  const b = relation('b', childB, parent);
+  const items = [parent, childA, childB, a, b];
+  const first = arrowGeometry(a, items, 2);
+  const second = arrowGeometry(b, items, 2);
+  assert.deepEqual(first.junction, second.junction);
+  assert.deepEqual(first.points.slice(-2), second.points.slice(-2));
+  assert.equal(first.junction.y, 120);
+  const moved = items.map(item => item === b ? { ...item, junctionOffset: 40 } : item);
+  assert.equal(arrowGeometry(a, moved, 2).junction.y, first.end.y + 40);
+  const loop = arrowGeometry(relation('loop', parent, parent), items, 2);
+  assert.equal(loop.points.length, 4);
+  assert.ok(loop.points.slice(1, -1).every(point => point.x > parent.w / 2));
+  assert.notEqual(loop.start.y, loop.end.y);
+});
+
 test('PSD calls align a wide parent with the child and keep directed couples parallel', () => {
   const parent = { ...left, kind: 'module', w: 400 };
   const child = { ...right, kind: 'module', x: 145, y: 180 };

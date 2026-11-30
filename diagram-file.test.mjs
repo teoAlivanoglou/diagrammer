@@ -1,9 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrowGeometry, sampleDiagram, stateLoop, TYPES } from './diagram.mjs';
+import { arrowGeometry, removeItems, sampleDiagram, stateLoop, TYPES } from './diagram.mjs';
 import { decodeFile, diagramFile, instantiateItems, selectionFile } from './diagram-file.mjs';
 
 const roundTrip = value => decodeFile(JSON.stringify(value));
+
+test('association classes are remapped on paste and detached when omitted or deleted', () => {
+  const box = (id, x, y) => ({ id, x, y, w: 200, h: 110, kind: 'class', font: 'Arial', size: 15, label: id });
+  const link = { id: 'link', kind: 'flow', notation: 'class', font: 'Arial', size: 14, label: 'books',
+    from: { node: 'passenger' }, to: { node: 'flight' }, associationClass: 'reservation', fromRole: 'traveller',
+    toRole: 'destination', readingDirection: 'forward' };
+  const items = [box('passenger', 0, 0), box('flight', 420, 0), box('reservation', 210, 200), link];
+  const diagram = { title: 'Booking', stroke: 2, items };
+  assert.deepEqual(roundTrip(diagramFile(diagram)).diagram, diagram);
+  const whole = roundTrip(selectionFile(diagram, new Set(items.map(item => item.id))));
+  let id = 0;
+  const copies = instantiateItems(whole.items, { x: 10, y: 20 }, () => 'copy-' + ++id);
+  assert.equal(copies.at(-1).associationClass, copies[2].id);
+  assert.equal(roundTrip(selectionFile(diagram, new Set(['link']))).items[0].associationClass, undefined);
+  assert.equal(removeItems(items, new Set(['reservation'])).at(-1).associationClass, undefined);
+});
 
 test('PSD calls migrate old couples into two data fields and preserve them when copied', () => {
   const parent = { kind: 'module', id: 'parent', x: 0, y: 0, w: 180, h: 50,
